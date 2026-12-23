@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>セキュア PDF to Markdown 変換ツール</title>
+    <!-- PDF.js の読み込み -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
+    <style>
+        :root {
+            --primary-color: #2c3e50;
+            --secondary-color: #34495e;
+            --accent-color: #3498db;
+            --success-color: #2ecc71;
+            --bg-color: #f9f9f9;
+        }
+        body {
+            font-family: 'Segoe UI', Meiryo, system-ui, -apple-system, sans-serif;
+            line-height: 1.6;
+            color: #333;
+            max-width: 900px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: var(--bg-color);
+        }
+        .security-banner {
+            background-color: #e8f5e9;
+            border-left: 5px solid var(--success-color);
+            padding: 15px 20px;
+            margin-bottom: 30px;
+            border-radius: 4px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+        }
+        .security-banner h2 {
+            margin: 0 0 10px 0;
+            color: #2e7d32;
+            font-size: 1.2rem;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .security-banner p {
+            margin: 0;
+            font-size: 0.95rem;
+            color: #1b5e20;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+        .form-group {
+            margin-bottom: 20px;
+        }
+        label {
+            display: block;
+            margin-bottom: 8px;
+            font-weight: bold;
+            color: var(--primary-color);
+        }
+        input[type="file"] {
+            display: block;
+            width: 100%;
+            padding: 10px;
+            border: 1px dashed #bdc3c7;
+            border-radius: 4px;
+            background-color: #f8f9fa;
+            cursor: pointer;
+        }
+        .controls {
+            display: flex;
+            gap: 15px;
+            margin-bottom: 20px;
+        }
+        button {
+            background-color: var(--accent-color);
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            font-size: 1rem;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: background-color 0.2s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        button:hover {
+            background-color: #2980b9;
+        }
+        button:disabled {
+            background-color: #95a5a6;
+            cursor: not-allowed;
+        }
+        #downloadBtn {
+            background-color: var(--success-color);
+            display: none;
+        }
+        #downloadBtn:hover {
+            background-color: #27ae60;
+        }
+        textarea {
+            width: 100%;
+            height: 400px;
+            padding: 15px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            font-family: 'Consolas', 'Monaco', monospace;
+            font-size: 14px;
+            resize: vertical;
+            box-sizing: border-box;
+            background-color: #fdfdfd;
+        }
+        .status {
+            font-size: 0.9rem;
+            color: #666;
+            margin-bottom: 10px;
+            min-height: 20px;
+        }
+        .note {
+            font-size: 0.85rem;
+            color: #7f8c8d;
+            margin-top: 5px;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="security-banner">
+        <h2>🔒 【完全セキュア】 ローカル処理保証</h2>
+        <p>このアプリケーションは、あなたのPCのブラウザ内（ローカル環境）でのみ動作します。読み込んだPDFファイル、テキストデータ、数値データなどが<strong>外部のサーバーやインターネット上に送信・流出することは一切ありません。</strong>機密情報を含むデータでも安全に変換作業を行うことができます。</p>
+    </div>
+
+    <div class="container">
+        <div class="form-group">
+            <label for="pdfFile">1. 変換するPDFファイルを選択してください</label>
+            <input type="file" id="pdfFile" accept="application/pdf">
+            <div class="note">※表形式でデータが配置されているPDFを推奨します。</div>
+        </div>
+
+        <div class="controls">
+            <button id="convertBtn" onclick="processPDF()">Markdownに変換</button>
+            <button id="downloadBtn" onclick="downloadMarkdown()">MDファイルを保存</button>
+        </div>
+
+        <div class="status" id="statusMessage"></div>
+
+        <div class="form-group">
+            <label for="mdOutput">2. Markdown 出力結果プレビュー</label>
+            <textarea id="mdOutput" placeholder="ここに変換されたMarkdownが表示されます..."></textarea>
+        </div>
+    </div>
+
+    <script>
+        // PDF.jsのワーカー設定
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
+
+        let currentMarkdown = "";
+
+        async function processPDF() {
+            const fileInput = document.getElementById('pdfFile');
+            const statusMessage = document.getElementById('statusMessage');
+            const outputArea = document.getElementById('mdOutput');
+            const downloadBtn = document.getElementById('downloadBtn');
+
+            if (!fileInput.files.length) {
+                alert('PDFファイルを選択してください。');
+                return;
+            }
+
+            const file = fileInput.files[0];
+            statusMessage.style.color = '#333';
+            statusMessage.textContent = 'PDFを解析中...';
+            outputArea.value = '';
+            downloadBtn.style.display = 'none';
+            currentMarkdown = "";
+
+            try {
+                const arrayBuffer = await file.arrayBuffer();
+                const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+                let fullMarkdown = "";
+
+                for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+                    statusMessage.textContent = `ページ ${pageNum} / ${pdf.numPages} を解析中...`;
+                    const page = await pdf.getPage(pageNum);
+                    const textContent = await page.getTextContent();
+                    
+                    fullMarkdown += `## ページ ${pageNum}\n\n`;
+                    fullMarkdown += convertToTableMarkdown(textContent.items);
+                    fullMarkdown += "\n\n";
+                }
+
+                currentMarkdown = fullMarkdown;
+                outputArea.value = currentMarkdown;
+                statusMessage.style.color = '#2ecc71';
+                statusMessage.textContent = '変換が完了しました。';
+                downloadBtn.style.display = 'flex';
+
+            } catch (error) {
+                console.error(error);
+                statusMessage.style.color = 'red';
+                statusMessage.textContent = 'エラーが発生しました: ' + error.message;
+            }
+        }
+
+        function convertToTableMarkdown(items) {
+            if (items.length === 0) return "";
+
+            // Y座標（行）でグループ化。PDFのY座標は下から上のため、ある程度の誤差（Y tolerance）を許容する
+            const tolerance = 5; 
+            let rows = {};
+
+            items.forEach(item => {
+                // 空白文字のみの場合はスキップ
+                if (!item.str.trim()) return;
+                
+                // Y座標を近似値に丸めてグループ化
+                const y = Math.round(item.transform[5] / tolerance) * tolerance;
+                if (!rows[y]) {
+                    rows[y] = [];
+                }
+                rows[y].push({
+                    text: item.str.trim(),
+                    x: item.transform[4] // X座標
+                });
+            });
+
+            // Y座標を降順（上から下）にソート
+            const sortedY = Object.keys(rows).map(Number).sort((a, b) => b - a);
+
+            if (sortedY.length === 0) return "";
+
+            let markdown = "";
+            let isFirstRow = true;
+            let maxColumns = 0;
+
+            // X座標で各行のアイテムをソートしてMarkdown形式を構築
+            const tableRows = sortedY.map(y => {
+                const rowItems = rows[y].sort((a, b) => a.x - b.x);
+                maxColumns = Math.max(maxColumns, rowItems.length);
+                return rowItems.map(item => item.text);
+            });
+
+            tableRows.forEach(row => {
+                // 足りない列を空文字で埋める
+                while (row.length < maxColumns) {
+                    row.push("");
+                }
+                
+                markdown += "| " + row.join(" | ") + " |\n";
+                
+                // ヘッダー行の直後に区切り線を追加
+                if (isFirstRow) {
+                    const separator = Array(maxColumns).fill("---").join(" | ");
+                    markdown += "|-" + separator + "-|\n";
+                    isFirstRow = false;
+                }
+            });
+
+            return markdown;
+        }
+
+        function downloadMarkdown() {
+            if (!currentMarkdown) return;
+
+            const blob = new Blob([currentMarkdown], { type: 'text/markdown;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            
+            // 元のファイル名から拡張子を変更してダウンロードファイル名を生成
+            const originalName = document.getElementById('pdfFile').files[0].name;
+            const newName = originalName.replace(/\.[^/.]+$/, "") + ".md";
+
+            a.href = url;
+            a.download = newName;
+            document.body.appendChild(a);
+            a.click();
+            
+            // クリーンアップ
+            setTimeout(() => {
+                document.body.removeChild(a);
+                window.URL.revokeObjectURL(url);
+            }, 0);
+        }
+    </script>
+</body>
+</html>
